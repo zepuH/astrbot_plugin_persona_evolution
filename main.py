@@ -10,6 +10,7 @@ from astrbot.core.star.filter.command import GreedyStr
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 
 from .applier import approve, read_prompt, rollback
+from .model_fallback import ScanModel, failure_kind
 from .page_api import PageApi
 from .models import now_utc
 from .scan import collect_material, run_scan
@@ -20,6 +21,7 @@ PLUGIN = "astrbot_plugin_persona_evolution"
 DEFAULTS = {
     "target_persona_id": "default",
     "llm_provider_id": "",
+    "fallback_llm_provider_id": "",
     "scan_interval_days": 7,
     "min_observations": 2,
     "min_confidence": 70,
@@ -112,8 +114,9 @@ class PersonaEvolution(Star):
             status.update(state="failed", message="扫描已停止。")
             raise
         except Exception as error:
-            if isinstance(error, TimeoutError):
-                message = "扫描模型响应超时，可以重新扫描。"
+            if failure_kind(error) == "timeout":
+                name = "备用模型" if status.get("provider_mode") == "fallback" else "扫描模型"
+                message = f"{name}响应超时，可以重新扫描。"
             elif isinstance(error, ValueError):
                 message = str(error)
             else:
@@ -131,6 +134,11 @@ class PersonaEvolution(Star):
     def _scan_phase(self, phase):
         self.scan_status["phase"] = phase
 
+    def _scan_model(self, provider, mode, reason):
+        self.scan_status.update({"provider_id": provider, "provider_mode": mode, "fallback_reason": reason})
+        if mode == "fallback":
+            self.scan_status["fallback_used"] = provider
+
     async def _scan_materials(self, days, dry, event):
         manager = self.context.persona_manager
         persona = await read_prompt(manager, self.persona_id)
@@ -145,16 +153,23 @@ class PersonaEvolution(Star):
             collect_material, self.data, self.persona_id, days, self.config, single_persona=only_default,
         )
 
-        async def generate(system, prompt):
-            async with asyncio.timeout(180):
-                reply = await self.context.llm_generate(chat_provider_id=provider_id, system_prompt=system, prompt=prompt)
+        async def request(provider, system, prompt, controlled_retry):
+            options = {"request_max_retries": 1} if controlled_retry else {}
+            reply = await self.context.llm_generate(
+                chat_provider_id=provider, system_prompt=system, prompt=prompt, **options,
+            )
             return reply.completion_text
 
+        backup = self.config["fallback_llm_provider_id"].strip()
+        generate = ScanModel(request, provider_id, backup, self._scan_model)
         result = await run_scan(generate, self.persona_id, persona, materials, {
             "min_observations": self.config["min_observations"],
             "min_confidence": self.config["min_confidence"], "provider": provider_id,
+            **({"fallback_provider": generate.backup} if generate.backup else {}),
         }, store=self.store, dry=dry, on_phase=self._scan_phase)
         result["warnings"] = warnings
+        if self.scan_status.get("fallback_used"):
+            result["warnings"].append(f"本轮使用了备用模型 {self.scan_status['fallback_used']}。")
         return result
 
     async def _command(self, event, action, args):

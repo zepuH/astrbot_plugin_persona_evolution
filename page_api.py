@@ -7,7 +7,9 @@ from astrbot.api.web import request
 from .applier import approve, approve_batch, rollback
 
 
-CONFIG_FIELDS = ("target_persona_id", "llm_provider_id", "scan_interval_days", "min_confidence")
+CONFIG_FIELDS = (
+    "target_persona_id", "llm_provider_id", "fallback_llm_provider_id", "scan_interval_days", "min_confidence",
+)
 PROPOSAL_FIELDS = (
     "id", "title", "operation", "state", "reason", "diff", "sources", "decision_note", "created_at", "confidence",
 )
@@ -153,19 +155,24 @@ class PageApi:
         personas, providers = await self._options()
         target = body.get("target_persona_id")
         provider = body.get("llm_provider_id")
+        backup = body.get("fallback_llm_provider_id", plugin.config["fallback_llm_provider_id"])
         days = body.get("scan_interval_days")
         confidence = body.get("min_confidence", plugin.config["min_confidence"])
         if target not in personas:
             raise ValueError("请选择存在的目标人格。")
         if provider not in providers and provider != "":
             raise ValueError("请选择可用的聊天模型。")
+        if not isinstance(backup, str):
+            raise ValueError("请选择可用的备用模型，或留空。")
+        if backup and (backup not in providers or backup == provider):
+            raise ValueError("请选择与主模型不同的可用备用模型。")
         if type(days) is not int or not 0 <= days <= 365:
             raise ValueError("自动扫描间隔须为 0 至 365 天。")
         if days and not provider:
             raise ValueError("开启自动扫描前请先选择模型。")
         if type(confidence) is not int or not 0 <= confidence <= 100:
             raise ValueError("最低提案置信度须为 0 至 100 的整数。")
-        config = dict(zip(CONFIG_FIELDS, (target, provider, days, confidence)))
+        config = dict(zip(CONFIG_FIELDS, (target, provider, backup, days, confidence)))
         if all(plugin.config[key] == value for key, value in config.items()):
             return
         plugin.saved_config.save_config(config)

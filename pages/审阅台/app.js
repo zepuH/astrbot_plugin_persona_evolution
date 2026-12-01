@@ -6,6 +6,8 @@ const states = { pending: "待审", approved: "已采纳", rejected: "已拒绝"
 const operations = { add: "新增", reinforce: "强化", revise: "修订", fade: "淡化" };
 const sources = { memory: "记忆", diary: "日记", review: "复盘", growth: "成长" };
 const phases = { collect: "正在读取近期资料", reflect: "正在提炼候选特质", propose: "正在生成人格提案" };
+const fallbackReasons = { timeout: "主模型超时", unavailable: "主模型不可用",
+  temporary: "主模型重试失败", invalid_output: "主模型返回格式异常" };
 let state;
 let filter = "pending";
 let selected;
@@ -269,7 +271,10 @@ function render() {
   progress.hidden = !running;
   if (running) {
     const mode = scan.origin === "automatic" ? "自动扫描" : (scan.dry ? "试跑" : "手动扫描");
-    const text = `${mode} · ${phases[scan.phase] || "正在处理"}`;
+    const model = scan.provider_mode === "fallback" ?
+      `${fallbackReasons[scan.fallback_reason] || "主模型失败"}，已切换到 ${scan.provider_id}` :
+      (scan.provider_mode === "retry" ? `正在重试 ${scan.provider_id}` : scan.provider_id);
+    const text = [mode, phases[scan.phase] || "正在处理", model].filter(Boolean).join(" · ");
     if (progress.textContent !== text) progress.textContent = text;
   }
   renderReview();
@@ -344,10 +349,16 @@ function openSettings() {
   const { config, personas, providers } = state;
   selectOptions($("persona"), personas, config.target_persona_id, "请选择目标人格");
   selectOptions($("provider"), providers, config.llm_provider_id, "请选择扫描模型");
+  updateBackupOptions(config.fallback_llm_provider_id);
   $("interval").value = config.scan_interval_days;
   $("min-confidence").value = config.min_confidence;
   $("settings-error").hidden = true;
   $("settings").showModal();
+}
+
+function updateBackupOptions(choice) {
+  const candidates = state.providers.filter((value) => value !== $("provider").value);
+  selectOptions($("fallback-provider"), candidates, choice, "不启用备用模型");
 }
 
 function openDecision(action, item) {
@@ -411,6 +422,7 @@ function startScan(dry) {
 }
 
 $("settings-open").addEventListener("click", openSettings);
+$("provider").addEventListener("change", () => updateBackupOptions($("fallback-provider").value));
 $("settings-close").addEventListener("click", () => $("settings").close());
 $("settings-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -418,6 +430,7 @@ $("settings-form").addEventListener("submit", (event) => {
     action: "settings",
     target_persona_id: $("persona").value,
     llm_provider_id: $("provider").value,
+    fallback_llm_provider_id: $("fallback-provider").value,
     scan_interval_days: $("interval").valueAsNumber,
     min_confidence: $("min-confidence").valueAsNumber,
   }, "settings");

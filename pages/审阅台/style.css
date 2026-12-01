@@ -57,7 +57,7 @@ p { line-height: 1.65; }
 .toolbar { padding: 17px 21px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .scan-info { flex: 1 1 220px; }
 #last-scan { margin-top: 4px; font-size: .86rem; }
-.scan-progress { margin-top: 6px; color: var(--accent); font-size: .88rem; font-weight: 650; }
+.scan-progress { margin-top: 6px; color: var(--accent); font-size: .88rem; font-weight: 650; overflow-wrap: anywhere; }
 .days { display: flex; align-items: center; gap: 7px; font-size: .92rem; }
 input, select, textarea { border: 1px solid var(--line); background: var(--inset); border-radius: 8px; padding: 9px 10px; width: 100%; }
 .days input { width: 79px; }

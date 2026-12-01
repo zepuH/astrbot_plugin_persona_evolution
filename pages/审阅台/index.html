@@ -57,6 +57,8 @@
       <h2 id="settings-title">运行设置</h2>
       <label>目标人格 <select id="persona" required></select></label>
       <label>扫描模型 <select id="provider"></select></label>
+      <label>备用扫描模型 <select id="fallback-provider"></select></label>
+      <p class="muted">主模型超时或重试失败时切换，本轮剩余阶段继续使用备用模型。</p>
       <label>自动扫描间隔（天） <input id="interval" type="number" min="0" max="365" step="1" value="0" required></label>
       <label>最低提案置信度 <input id="min-confidence" type="number" min="0" max="100" step="1" value="70" required></label>
       <p class="muted">模型按证据评分。低于设定分数的候选不生成提案，设为 0 可关闭分数筛选。</p>

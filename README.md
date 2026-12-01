@@ -14,10 +14,11 @@
 | --- | --- |
 | 目标人格 | 选择要审阅和更新的 AstrBot 人格。 |
 | 扫描模型 | 选择 AstrBot 中已启用的聊天模型。 |
+| 备用扫描模型 | 可选。主模型超时或不可用时直接切换，临时请求错误或返回格式异常会重试主模型一次。重试失败后切换。 |
 | 自动扫描间隔 | 默认 7 天。设置为 0 时，只在手动点击时扫描。 |
 | 最低提案置信度 | 默认 70 分，可设为 0–100。评分由模型根据证据给出，低于阈值的候选不会成为提案。设为 0 时关闭分数筛选。 |
 
-插件可读取本机的 [长期记忆插件](https://github.com/menglimi/astrbot_plugin_memory_companion) 和 [陪伴插件](https://github.com/menglimi/astrbot_plugin_private_companion) 数据。已安装的数据源可以在插件配置中分别启用。扫描及试跑会将选取的资料节选和目标人格交给所配置的模型处理。
+插件可读取本机的 [长期记忆插件](https://github.com/menglimi/astrbot_plugin_memory_companion) 和 [陪伴插件](https://github.com/menglimi/astrbot_plugin_private_companion) 数据。已安装的数据源可以在插件配置中分别启用。扫描及试跑会将选取的资料节选和目标人格交给所配置的模型处理。切换时会把当前阶段的输入交给备用模型，并由备用模型完成本轮剩余阶段。下次扫描从主模型开始。
 
 ## 审阅和恢复
 
