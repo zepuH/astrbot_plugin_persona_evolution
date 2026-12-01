@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>人格演化</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="layout">
+    <header class="page-header">
+      <div>
+        <h1>人格演化</h1>
+        <p id="overview">正在读取运行状态…</p>
+      </div>
+      <button type="button" id="settings-open" class="button secondary" disabled>运行设置</button>
+    </header>
+
+    <section class="toolbar" aria-label="扫描">
+      <div class="scan-info">
+        <h2>扫描近期经历</h2>
+        <p id="last-scan">读取中…</p>
+        <p id="scan-progress" class="scan-progress" role="status" aria-live="polite" hidden></p>
+      </div>
+      <label class="days">回看天数 <input id="days" type="number" value="30" min="1" max="365" step="1" required></label>
+      <button type="button" id="dry" class="button secondary" disabled>试跑预览</button>
+      <button type="button" id="scan" class="button primary" disabled>生成提案</button>
+    </section>
+    <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+
+    <section class="review" aria-label="人格提案">
+      <div class="review-list">
+        <h2>人格提案</h2>
+        <div class="filters" aria-label="筛选提案">
+          <button type="button" id="filter-pending" aria-pressed="true">待审</button>
+          <button type="button" id="filter-all" aria-pressed="false">全部</button>
+          <button type="button" id="filter-preview" aria-pressed="false" hidden>试跑</button>
+        </div>
+        <div id="batch-actions" class="batch-actions" hidden>
+          <label><input id="batch-all" type="checkbox"> 全选待审</label>
+          <button type="button" id="batch-approve" class="button secondary" disabled>批量采纳</button>
+        </div>
+        <div id="proposals" class="proposals"></div>
+      </div>
+      <article id="details" class="details" aria-label="提案详情"></article>
+    </section>
+
+    <details class="snapshots" open>
+      <summary id="snapshots-title">人格快照</summary>
+      <div id="snapshots" class="snapshot-list"></div>
+    </details>
+  </main>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <h2 id="settings-title">运行设置</h2>
+      <label>目标人格 <select id="persona" required></select></label>
+      <label>扫描模型 <select id="provider"></select></label>
+      <label>自动扫描间隔（天） <input id="interval" type="number" min="0" max="365" step="1" value="0" required></label>
+      <label>最低提案置信度 <input id="min-confidence" type="number" min="0" max="100" step="1" value="70" required></label>
+      <p class="muted">模型按证据评分。低于设定分数的候选不生成提案，设为 0 可关闭分数筛选。</p>
+      <p class="muted">设为 0 时可手动扫描。设置扫描模型后，页面即可生成提案。</p>
+      <p id="settings-busy" class="muted" hidden>扫描完成后可保存更改。</p>
+      <p id="settings-error" class="dialog-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="settings-close" class="button secondary">取消</button>
+        <button type="submit" class="button primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="decision" aria-labelledby="decision-title">
+    <form id="decision-form">
+      <h2 id="decision-title"></h2>
+      <p id="decision-copy" class="muted"></p>
+      <ul id="decision-items" class="decision-items" hidden></ul>
+      <label id="reason-label" hidden>拒绝理由（可选） <textarea id="reason" maxlength="500" rows="3"></textarea></label>
+      <p id="decision-error" class="dialog-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="decision-close" class="button secondary">取消</button>
+        <button type="submit" id="decision-submit" class="button primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="snapshot" class="snapshot-dialog" aria-labelledby="snapshot-title">
+    <div class="snapshot-header">
+      <div>
+        <h2 id="snapshot-title"></h2>
+        <p id="snapshot-meta" class="muted"></p>
+      </div>
+      <button type="button" id="snapshot-close" class="button secondary">关闭</button>
+    </div>
+    <p id="snapshot-reason" hidden></p>
+    <div id="snapshot-views" class="filters" aria-label="快照内容" hidden>
+      <button type="button" id="snapshot-diff" aria-pressed="true">改动对比</button>
+      <button type="button" id="snapshot-before" aria-pressed="false">写回前原文</button>
+      <button type="button" id="snapshot-after" aria-pressed="false">写回后原文</button>
+    </div>
+    <div id="snapshot-detail" class="snapshot-detail" aria-live="polite"></div>
+  </dialog>
+</body>
+</html>

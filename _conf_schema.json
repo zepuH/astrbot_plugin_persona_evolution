@@ -1,0 +1,10 @@
+{
+  "target_persona_id": {"description":"目标人格 ID","type":"string","default":"default","hint":"填写 AstrBot 人格管理中的 ID。"},
+  "llm_provider_id": {"description":"人格演化模型","type":"string","default":"","hint":"填写 AstrBot 聊天模型 ID。手动扫描留空时使用当前会话的模型，定时扫描须指定。"},
+  "scan_interval_days": {"description":"自动扫描间隔（天）","type":"int","default":7,"hint":"到期后回看最近 30 天。设为 0 可关闭自动扫描。"},
+  "min_observations": {"description":"建议观察条数","type":"int","default":2,"hint":"单条清楚表达长期意愿或自我认知的材料也可以提案。"},
+  "min_confidence": {"description":"最低提案置信度","type":"int","default":70,"hint":"0–100。模型按证据评分，低于这个值的候选不生成提案。0 表示不按分数筛选。"},
+  "enable_memory_source": {"description":"读取长期记忆","type":"bool","default":true},
+  "enable_companion_source": {"description":"读取陪伴小屋资料","type":"bool","default":true},
+  "admin_only": {"description":"仅管理员使用","type":"bool","default":true,"hint":"关闭后普通用户可以查看状态，提案、证据和写回仍由管理员管理。"}
+}
