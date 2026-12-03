@@ -22,7 +22,7 @@ def collect(path: Path, persona_id: str, days: int, *, include_legacy=False, now
                 CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.persona_id') END AS persona
             FROM memories
         )
-        SELECT id, memory_type, subject_kind, at, content, evidence
+        SELECT id, memory_type, subject_kind, at, content, evidence, created_at
         FROM scoped
         WHERE substr(at, 1, 10) >= ? AND trim(content) <> ''
             AND validity_status = 'active'
@@ -34,10 +34,10 @@ def collect(path: Path, persona_id: str, days: int, *, include_legacy=False, now
     """
     rows = []
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)) as db:
-        for mid, kind, subject, at, content, evidence in db.execute(query, (start, persona_id, include_legacy)):
+        for mid, kind, subject, at, content, evidence, created_at in db.execute(query, (start, persona_id, include_legacy)):
             role = SUBJECTS.get(subject, "归属未明确，结合叙述判断主语")
             body = content.strip()
             if isinstance(evidence, str) and evidence.strip() and evidence.strip() not in body:
                 body += "\n记忆附带线索：" + evidence.strip()[:240]
-            rows.append(Material(f"memory:{mid}", "memory", at[:10], role, kind, body))
+            rows.append(Material(f"memory:{mid}", "memory", at[:10], role, kind, body, recorded_at=created_at))
     return rows

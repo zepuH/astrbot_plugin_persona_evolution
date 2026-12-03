@@ -310,8 +310,9 @@ async function refresh() {
     const counts = Object.entries(scan.counts).map(([key, count]) => `${sources[key]} ${count} 条`).join(" · ");
     const action = scan.origin === "automatic" ? "自动扫描完成，" : "";
     const count = scan.dry ? scan.preview.length : scan.ids.length;
-    const outcome = scan.unchanged ? "已有相同资料的扫描结果。" :
-      count ? `${action}新增 ${count} 条${scan.dry ? "试跑" : "待审"}提案。` : `${action}本次没有新增提案。`;
+    const outcome = scan.new_materials === 0 ? "上次扫描后没有新增资料。" :
+      (scan.unchanged ? "已有相同资料的扫描结果。" :
+        count ? `${action}新增 ${count} 条${scan.dry ? "试跑" : "待审"}提案。` : `${action}本次没有新增提案。`);
     const lowConfidence = scan.filtered ? `${scan.filtered} 条候选未达到置信度要求。` : "";
     const repeats = scan.repeated ? `跳过 ${scan.repeated} 条重复提案。` : "";
     notice([outcome, lowConfidence, repeats, counts, ...scan.warnings].filter(Boolean).join(" "));

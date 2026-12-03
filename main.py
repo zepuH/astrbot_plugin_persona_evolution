@@ -128,6 +128,7 @@ class PersonaEvolution(Star):
             unchanged=result["unchanged"], warnings=result["warnings"],
             filtered=result["filtered"],
             repeated=result["repeated"],
+            new_materials=result["new_materials"],
             preview=result["proposals"] if dry else [],
         )
         return result
@@ -150,6 +151,7 @@ class PersonaEvolution(Star):
         if not provider_id:
             raise ValueError("请在插件配置中指定人格演化模型。")
         only_default = len(personas) == 1 and self.persona_id == "default"
+        material_cutoff_at = now_utc()
         materials, warnings = await asyncio.to_thread(
             collect_material, self.data, self.persona_id, days, self.config, single_persona=only_default,
         )
@@ -167,7 +169,7 @@ class PersonaEvolution(Star):
             "min_observations": self.config["min_observations"],
             "min_confidence": self.config["min_confidence"], "provider": provider_id,
             **({"fallback_provider": generate.backup} if generate.backup else {}),
-        }, store=self.store, dry=dry, on_phase=self._scan_phase)
+        }, store=self.store, dry=dry, on_phase=self._scan_phase, material_cutoff_at=material_cutoff_at)
         result["warnings"] = warnings
         if self.scan_status.get("fallback_used"):
             result["warnings"].append(f"本轮使用了备用模型 {self.scan_status['fallback_used']}。")
@@ -191,6 +193,8 @@ class PersonaEvolution(Star):
             lines = [("试跑" if dry else "扫描") + " · " + counts_line(result["counts"]), *result["warnings"]]
             if result["unchanged"]:
                 return "\n".join(lines + ["这批资料和人设已经扫描过。"])
+            if result["new_materials"] == 0:
+                return "\n".join(lines + ["上次扫描后没有新增资料。"])
             lines.append(f"提炼 {len(result['candidates'])} 条候选 · {len(result['proposals'])} 条提案")
             if result["filtered"]:
                 lines.append(f"{result['filtered']} 条候选未达到置信度要求。")

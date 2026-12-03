@@ -1,6 +1,7 @@
 """Collect source material and run the two stages of a scan."""
 from collections import Counter, defaultdict, deque
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 
@@ -8,7 +9,7 @@ from .collectors import companion_source, memory_source
 from .evolution.novelty import history_context, is_repeat
 from .evolution.proposer import propose
 from .evolution.reflection import EXCERPT_LENGTH, reflect
-from .models import Material, scan_hash, text_hash
+from .models import Material, now_utc, scan_hash, text_hash
 
 
 REVIEW_LIMIT = 6
@@ -38,16 +39,16 @@ def collect_material(data: Path, persona_id, days, config, *, single_persona, no
     return list({item.material_id: item for item in materials}.values()), warnings
 
 
-def select_material(materials: list[Material]) -> list[Material]:
-    diaries = [item for item in materials if item.source == "diary"]
+def select_material(materials: list[Material], *, new_ids=frozenset()) -> list[Material]:
+    prioritized = sorted(materials, key=lambda item: item.material_id not in new_ids)
+    diaries = [item for item in prioritized if item.source == "diary"]
     reviews = sorted((item for item in materials if item.source == "review"),
-                     key=lambda item: item.day, reverse=True)[:REVIEW_LIMIT]
-    growth = [item for item in materials if item.source == "growth"]
-    memories = [item for item in materials if item.source == "memory"]
-    personal, other = [], []
-    for item in memories:
+                     key=lambda item: (item.material_id in new_ids, item.day), reverse=True)[:REVIEW_LIMIT]
+    growth = [item for item in prioritized if item.source == "growth"]
+    memory_groups = defaultdict(list)
+    for item in (entry for entry in materials if entry.source == "memory"):
         preferred = item.title in PERSONAL_MEMORY_TYPES or any(word in item.text for word in PERSONAL_TOPICS)
-        (personal if preferred else other).append(item)
+        memory_groups[item.material_id in new_ids, preferred].append(item)
 
     # Spend each source's budget independently, giving personal memories first choice.
     selected = []
@@ -63,8 +64,8 @@ def select_material(materials: list[Material]) -> list[Material]:
 
     for item in diaries + reviews + growth:
         take(item)
-    for group in (personal, other):
-        for item in _across_days_and_types(group):
+    for key in ((True, True), (True, False), (False, True), (False, False)):
+        for item in _across_days_and_types(memory_groups[key]):
             take(item)
     return selected
 
@@ -81,23 +82,61 @@ def _across_days_and_types(memories):
                 del buckets[key]
 
 
-async def run_scan(generate, persona_id, prompt, materials, settings, *, store=None, dry=False, on_phase=None):
+def _new_material_ids(materials, last_scan):
+    if last_scan is None:
+        return None
+    cutoff = datetime.fromisoformat(last_scan["material_cutoff_at"] or last_scan["scanned_at"])
+    if cutoff.tzinfo is None:
+        cutoff = cutoff.replace(tzinfo=timezone.utc)
+    cutoff_day = cutoff.astimezone().date().isoformat()
+    new_ids = set()
+    for material in materials:
+        if material.recorded_at:
+            try:
+                recorded = datetime.fromisoformat(material.recorded_at)
+            except ValueError:
+                pass
+            else:
+                if recorded.tzinfo is None:
+                    recorded = recorded.replace(tzinfo=timezone.utc)
+                if recorded > cutoff:
+                    new_ids.add(material.material_id)
+                continue
+        if material.day > cutoff_day:
+            new_ids.add(material.material_id)
+    return new_ids
+
+
+async def run_scan(generate, persona_id, prompt, materials, settings, *,
+                   store=None, dry=False, on_phase=None, material_cutoff_at=None):
+    material_cutoff_at = material_cutoff_at or now_utc()
+    last_scan = store.last_scan(persona_id) if store is not None else None
+    new_ids = _new_material_ids(materials, last_scan)
     min_observations = max(1, int(settings["min_observations"]))
     counts = dict(Counter(item.source for item in materials))
-    selected = select_material(materials)
-    fingerprint = scan_hash(persona_id, prompt, selected, settings | {"proposal_policy": 2})
+    selected = select_material(materials, new_ids=new_ids or frozenset())
+    fingerprint = scan_hash(
+        persona_id, prompt, sorted(selected, key=lambda item: item.material_id),
+        settings | {"proposal_policy": 3},
+    )
     result = {
         "counts": counts, "used": dict(Counter(item.source for item in selected)),
         "candidates": [], "proposals": [], "ids": [], "unchanged": False, "filtered": 0, "repeated": 0,
+        "new_materials": None if new_ids is None else len(new_ids),
     }
     if store is not None and not dry and store.scanned(persona_id, fingerprint):
         result["unchanged"] = True
+        return result
+    if new_ids is not None and not new_ids:
+        if store is not None and not dry:
+            store.save_scan(persona_id, fingerprint, counts, text_hash(prompt), [], [],
+                            material_cutoff_at=material_cutoff_at)
         return result
     if on_phase:
         on_phase("reflect")
     history = store.proposals(persona_id) if store is not None else []
     prior_reviews = history_context(history)
-    traits = await reflect(generate, selected, min_observations, history=prior_reviews)
+    traits = await reflect(generate, selected, min_observations, history=prior_reviews, persona=prompt, new_ids=new_ids)
     min_confidence = max(0, min(100, int(settings.get("min_confidence", 0))))
     if min_confidence:
         count = len(traits)
@@ -106,7 +145,7 @@ async def run_scan(generate, persona_id, prompt, materials, settings, *, store=N
     by_id = {item.material_id: item for item in selected}
     if on_phase:
         on_phase("propose")
-    drafts = await propose(generate, prompt, traits, set(by_id), history=prior_reviews)
+    drafts = await propose(generate, prompt, traits, set(by_id), history=prior_reviews, new_ids=new_ids)
     proposals = [draft for draft in drafts if not is_repeat(draft, history, by_id, prompt)]
     result["repeated"] = len(drafts) - len(proposals)
     for entry in traits + proposals:
@@ -116,7 +155,8 @@ async def run_scan(generate, persona_id, prompt, materials, settings, *, store=N
             for mid in entry["material_ids"]
         ]
     if store is not None and not dry:
-        result["ids"] = store.save_scan(persona_id, fingerprint, counts, text_hash(prompt), traits, proposals)
+        result["ids"] = store.save_scan(persona_id, fingerprint, counts, text_hash(prompt), traits, proposals,
+                                        material_cutoff_at=material_cutoff_at)
     result["candidates"] = traits
     result["proposals"] = proposals
     return result

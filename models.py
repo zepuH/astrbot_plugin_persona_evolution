@@ -13,6 +13,7 @@ class Material:
     subject: str
     title: str
     text: str
+    recorded_at: str | None = None
 
 
 def now_utc() -> str:

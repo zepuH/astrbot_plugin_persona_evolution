@@ -15,7 +15,7 @@ class Store:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS scan_watermarks (
                     persona_id TEXT NOT NULL, input_hash TEXT NOT NULL,
-                    scanned_at TEXT NOT NULL, counts TEXT NOT NULL,
+                    scanned_at TEXT NOT NULL, counts TEXT NOT NULL, material_cutoff_at TEXT,
                     PRIMARY KEY (persona_id, input_hash)
                 );
                 CREATE TABLE IF NOT EXISTS candidate_traits (
@@ -39,6 +39,8 @@ class Store:
             """)
             if "proposal_ids" not in {column["name"] for column in db.execute("PRAGMA table_info(persona_snapshots)")}:
                 db.execute("ALTER TABLE persona_snapshots ADD COLUMN proposal_ids TEXT NOT NULL DEFAULT '[]'")
+            if "material_cutoff_at" not in {column["name"] for column in db.execute("PRAGMA table_info(scan_watermarks)")}:
+                db.execute("ALTER TABLE scan_watermarks ADD COLUMN material_cutoff_at TEXT")
 
     @contextmanager
     def connect(self):
@@ -60,12 +62,13 @@ class Store:
                 (persona_id, input_hash),
             ).fetchone() is not None
 
-    def save_scan(self, persona_id, input_hash, counts, base_hash, traits, proposals) -> list[int]:
+    def save_scan(self, persona_id, input_hash, counts, base_hash, traits, proposals, *, material_cutoff_at=None) -> list[int]:
         at = now_utc()
         with self.connect() as db:
             result = db.execute(
-                "INSERT OR IGNORE INTO scan_watermarks VALUES (?, ?, ?, ?)",
-                (persona_id, input_hash, at, json_text(counts)),
+                """INSERT OR IGNORE INTO scan_watermarks
+                (persona_id, input_hash, scanned_at, counts, material_cutoff_at) VALUES (?, ?, ?, ?, ?)""",
+                (persona_id, input_hash, at, json_text(counts), material_cutoff_at),
             )
             if not result.rowcount:
                 return []

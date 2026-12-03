@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -70,6 +71,9 @@ class TestEvolution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["candidates"][0]["material_ids"], ["diary:2"])
         self.assertNotIn("咖啡", result["proposals"][0]["after_text"])
         self.assertIn("+## 人格演化", result["proposals"][0]["diff"])
+        payload = json.loads(self.calls[0][1])
+        self.assertFalse(payload["has_scan_history"])
+        self.assertTrue(all(item["is_new"] for item in payload["materials"]))
 
     async def test_scan_reports_both_model_phases_before_generating(self):
         progress = []
@@ -83,23 +87,83 @@ class TestEvolution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(progress, ["reflect", "propose"])
 
     async def test_scan_uses_review_history_and_skips_a_renamed_repeat(self):
-        first = await self.scan()
+        first = await run_scan(
+            self.generate, "default", PERSONA, MATERIALS, SETTINGS, store=self.store,
+            material_cutoff_at="2026-11-30T09:00:00+00:00",
+        )
         proposal_id = first["ids"][0]
         self.store.reject("default", proposal_id, "已经审阅")
+        new = Material("diary:new", "diary", "2026-11-30", "角色", "日记", "新记录",
+                       recorded_at="2026-11-30T09:00:01+00:00")
 
         async def generate(system, prompt):
             self.assertIn('"state":"rejected"', prompt)
-            result = await self.generate(system, prompt)
+            self.assertIn('"decision_note":"已经审阅"', prompt)
             if "trait_index" in system:
-                return result.replace('"title":"安静地在场"', '"title":"把安静留给彼此"')
-            return result
+                result = await self.generate(system, prompt)
+                return result.replace('"title":"安静地在场"', '"title":"把安静留给彼此"').replace('"diary:2"', '"diary:new"')
+            payload = json.loads(prompt)
+            self.assertEqual(payload["persona"], PERSONA)
+            self.assertTrue(payload["has_scan_history"])
+            flags = {item["material_id"]: item["is_new"] for item in payload["materials"]}
+            self.assertEqual(flags, {"diary:new": True, "diary:2": False, "memory:1": False})
+            self.assertEqual(payload["review_history"][0]["after_text"], first["proposals"][0]["after_text"])
+            return (await self.generate(system, prompt)).replace('"diary:2"', '"diary:new"')
 
         preview = await run_scan(
-            generate, "default", PERSONA, MATERIALS, SETTINGS, store=self.store, dry=True,
+            generate, "default", PERSONA, MATERIALS + [new], SETTINGS, store=self.store, dry=True,
         )
+        self.assertEqual(preview["new_materials"], 1)
         self.assertEqual(preview["repeated"], 1)
         self.assertEqual(preview["proposals"], [])
         self.assertEqual(len(self.store.proposals("default")), 1)
+
+    async def test_incremental_scan_ignores_drafts_with_only_old_evidence(self):
+        self.store.save_scan("default", "prior-scan", {}, text_hash(PERSONA), [], [],
+                             material_cutoff_at="2026-11-30T09:00:00+00:00")
+        new = Material("diary:new", "diary", "2026-11-30", "角色", "日记", "新记录",
+                       recorded_at="2026-11-30T09:00:01+00:00")
+        materials = MATERIALS + [new]
+        preview = await run_scan(self.generate, "default", PERSONA, materials, SETTINGS, store=self.store, dry=True)
+        self.assertEqual(preview["candidates"], [])
+        self.assertEqual(len(self.calls), 1)
+
+        async def generate(system, prompt):
+            result = await self.generate(system, prompt)
+            return result if "trait_index" in system else result.replace('"diary:2"', '"diary:new"')
+
+        preview = await run_scan(generate, "default", PERSONA, materials, SETTINGS, store=self.store, dry=True)
+        self.assertEqual(len(preview["candidates"]), 1)
+        self.assertEqual(preview["proposals"], [])
+
+    async def test_only_completed_scans_advance_cutoff(self):
+        self.store.save_scan("default", "prior-scan", {}, text_hash(PERSONA), [], [],
+                             material_cutoff_at="2026-11-30T09:00:00+00:00")
+        new = Material("diary:new", "diary", "2026-11-30", "角色", "日记", "新记录",
+                       recorded_at="2026-11-30T09:00:01+00:00")
+        materials = MATERIALS + [new]
+        cutoff = "2026-11-30T10:00:00+00:00"
+
+        async def fail(system, prompt):
+            raise TimeoutError()
+
+        async def empty(system, prompt):
+            self.calls.append(prompt)
+            return "[]"
+
+        async def scan(generate, *, dry=False, settings=SETTINGS):
+            return await run_scan(generate, "default", PERSONA, materials, settings, store=self.store, dry=dry,
+                                  material_cutoff_at=cutoff)
+
+        with self.assertRaises(TimeoutError):
+            await scan(fail)
+        self.assertEqual((await scan(empty, dry=True))["new_materials"], 1)
+        self.assertEqual(self.store.last_scan("default")["input_hash"], "prior-scan")
+        result = await scan(empty)
+        self.assertEqual(result["new_materials"], 1)
+        self.assertEqual(result["proposals"], [])
+        self.assertEqual(self.store.last_scan("default")["material_cutoff_at"], cutoff)
+        self.assertEqual((await scan(fail, settings=SETTINGS | {"min_confidence": 70}))["new_materials"], 0)
 
     def test_same_passage_can_be_reviewed_with_new_evidence(self):
         previous_text = "角色喜欢在熟人疲惫时安静地陪着对方。"

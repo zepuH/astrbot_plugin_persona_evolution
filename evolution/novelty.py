@@ -7,6 +7,8 @@ def history_context(history):
         {
             "id": item["id"], "state": item["state"], "title": item.get("title", ""),
             "material_ids": item.get("material_ids", []),
+            "after_text": " ".join((item.get("after_text") or "").split())[:180],
+            "decision_note": (item.get("decision_note") or "")[:500],
         }
         for item in history
     ]
