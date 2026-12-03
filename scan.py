@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 
 from .collectors import companion_source, memory_source
+from .evolution.novelty import history_context, is_repeat
 from .evolution.proposer import propose
 from .evolution.reflection import EXCERPT_LENGTH, reflect
 from .models import Material, scan_hash, text_hash
@@ -84,17 +85,19 @@ async def run_scan(generate, persona_id, prompt, materials, settings, *, store=N
     min_observations = max(1, int(settings["min_observations"]))
     counts = dict(Counter(item.source for item in materials))
     selected = select_material(materials)
-    fingerprint = scan_hash(persona_id, prompt, selected, settings)
+    fingerprint = scan_hash(persona_id, prompt, selected, settings | {"proposal_policy": 2})
     result = {
         "counts": counts, "used": dict(Counter(item.source for item in selected)),
-        "candidates": [], "proposals": [], "ids": [], "unchanged": False, "filtered": 0,
+        "candidates": [], "proposals": [], "ids": [], "unchanged": False, "filtered": 0, "repeated": 0,
     }
     if store is not None and not dry and store.scanned(persona_id, fingerprint):
         result["unchanged"] = True
         return result
     if on_phase:
         on_phase("reflect")
-    traits = await reflect(generate, selected, min_observations)
+    history = store.proposals(persona_id) if store is not None else []
+    prior_reviews = history_context(history)
+    traits = await reflect(generate, selected, min_observations, history=prior_reviews)
     min_confidence = max(0, min(100, int(settings.get("min_confidence", 0))))
     if min_confidence:
         count = len(traits)
@@ -103,7 +106,9 @@ async def run_scan(generate, persona_id, prompt, materials, settings, *, store=N
     by_id = {item.material_id: item for item in selected}
     if on_phase:
         on_phase("propose")
-    proposals = await propose(generate, prompt, traits, set(by_id))
+    drafts = await propose(generate, prompt, traits, set(by_id), history=prior_reviews)
+    proposals = [draft for draft in drafts if not is_repeat(draft, history, by_id, prompt)]
+    result["repeated"] = len(drafts) - len(proposals)
     for entry in traits + proposals:
         entry["sources"] = [
             {"material_id": mid, "source": by_id[mid].source, "day": by_id[mid].day,

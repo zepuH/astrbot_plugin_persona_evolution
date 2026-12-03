@@ -6,6 +6,7 @@ import unittest
 
 from astrbot_plugin_persona_evolution.applier import approve, approve_batch, rollback
 from astrbot_plugin_persona_evolution.collectors import companion_source
+from astrbot_plugin_persona_evolution.evolution.novelty import is_repeat
 from astrbot_plugin_persona_evolution.evolution.proposer import apply_edit
 from astrbot_plugin_persona_evolution.models import Material, json_text, text_hash
 from astrbot_plugin_persona_evolution.scan import run_scan, select_material
@@ -80,6 +81,39 @@ class TestEvolution(unittest.IsolatedAsyncioTestCase):
 
         await run_scan(generate, "default", PERSONA, MATERIALS, SETTINGS, dry=True, on_phase=progress.append)
         self.assertEqual(progress, ["reflect", "propose"])
+
+    async def test_scan_uses_review_history_and_skips_a_renamed_repeat(self):
+        first = await self.scan()
+        proposal_id = first["ids"][0]
+        self.store.reject("default", proposal_id, "已经审阅")
+
+        async def generate(system, prompt):
+            self.assertIn('"state":"rejected"', prompt)
+            result = await self.generate(system, prompt)
+            if "trait_index" in system:
+                return result.replace('"title":"安静地在场"', '"title":"把安静留给彼此"')
+            return result
+
+        preview = await run_scan(
+            generate, "default", PERSONA, MATERIALS, SETTINGS, store=self.store, dry=True,
+        )
+        self.assertEqual(preview["repeated"], 1)
+        self.assertEqual(preview["proposals"], [])
+        self.assertEqual(len(self.store.proposals("default")), 1)
+
+    def test_same_passage_can_be_reviewed_with_new_evidence(self):
+        previous_text = "角色喜欢在熟人疲惫时安静地陪着对方。"
+        history = [{"title": "安静陪伴", "after_text": previous_text, "created_at": "2026-11-18",
+                    "material_ids": ["diary:old", "memory:old"]}]
+        draft = {"title": "逐渐喜欢共处", "before_excerpt": previous_text,
+                 "after_text": "熟人疲惫时会先问对方更想独处还是一起待着。",
+                 "material_ids": ["diary:old", "memory:old", "diary:other"]}
+        older = Material("diary:other", "diary", "2026-11-17", "角色", "", "旧记录")
+        newer = Material("diary:other", "diary", "2026-11-20", "角色", "", "新记录")
+        self.assertTrue(is_repeat(draft, history, {older.material_id: older}, previous_text))
+        self.assertFalse(is_repeat(draft, history, {newer.material_id: newer}, previous_text))
+        draft["before_excerpt"] = "角色喜欢和熟悉的人聊天。"
+        self.assertFalse(is_repeat(draft, history, {older.material_id: older}, previous_text))
 
     async def test_confidence_threshold_can_end_scan_without_proposal(self):
         async def generate(system, prompt):

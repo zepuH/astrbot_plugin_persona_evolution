@@ -313,7 +313,8 @@ async function refresh() {
     const outcome = scan.unchanged ? "已有相同资料的扫描结果。" :
       count ? `${action}新增 ${count} 条${scan.dry ? "试跑" : "待审"}提案。` : `${action}本次没有新增提案。`;
     const lowConfidence = scan.filtered ? `${scan.filtered} 条候选未达到置信度要求。` : "";
-    notice([outcome, lowConfidence, counts, ...scan.warnings].filter(Boolean).join(" "));
+    const repeats = scan.repeated ? `跳过 ${scan.repeated} 条重复提案。` : "";
+    notice([outcome, lowConfidence, repeats, counts, ...scan.warnings].filter(Boolean).join(" "));
   } else if (newScan && state.scan.state === "failed") {
     notice(state.scan.message, true);
   } else if (state.schedule_error && !state.scan) {

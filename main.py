@@ -127,6 +127,7 @@ class PersonaEvolution(Star):
             state="complete", counts=result["counts"], ids=result["ids"],
             unchanged=result["unchanged"], warnings=result["warnings"],
             filtered=result["filtered"],
+            repeated=result["repeated"],
             preview=result["proposals"] if dry else [],
         )
         return result
@@ -193,6 +194,8 @@ class PersonaEvolution(Star):
             lines.append(f"提炼 {len(result['candidates'])} 条候选 · {len(result['proposals'])} 条提案")
             if result["filtered"]:
                 lines.append(f"{result['filtered']} 条候选未达到置信度要求。")
+            if result["repeated"]:
+                lines.append(f"跳过 {result['repeated']} 条重复提案。")
             if dry:
                 lines.extend(show_proposal({"id": index, **item}) for index, item in enumerate(result["proposals"], 1))
             else:
